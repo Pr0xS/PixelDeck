@@ -202,3 +202,20 @@ describe('item 1/4: inline fallback, remote urls, zip magic, ambiguity', () => {
     expect(r.warnings.some((w) => w.includes('screenshot.png') && w.includes(keyA) && w.includes(keyC))).toBe(true)
   })
 })
+
+describe('UTF-8 project files', () => {
+  it.each(['raw', 'zip'])('accepts a leading BOM in %s JSON and preserves content', async (kind) => {
+    const original = project({ name: 'A\uFEFFB' })
+    const json = '\uFEFF' + JSON.stringify(original)
+    const input = kind === 'zip'
+      ? await new JSZip().file('project.json', json).generateAsync({ type: 'nodebuffer' })
+      : Buffer.from(json)
+    const parsed = await parseProjectInput(input)
+    expect(parsed.project.name).toBe(original.name)
+  })
+
+  it('still reports malformed JSON with the filename', async () => {
+    await expect(parseProjectInput(Buffer.from('\uFEFF{'), 'slides.json'))
+      .rejects.toThrow('slides.json: not valid JSON')
+  })
+})

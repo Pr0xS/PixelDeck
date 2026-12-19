@@ -204,6 +204,11 @@ export function isZipBuffer(buf) {
   return buf.length >= 4 && buf[0] === 0x50 && buf[1] === 0x4b && (buf[2] === 0x03 && buf[3] === 0x04)
 }
 
+function parseProjectText(text) {
+  // A UTF-8 signature belongs to the file, but U+FEFF in layer text is content.
+  return JSON.parse(text.replace(/^\uFEFF/, ''))
+}
+
 async function readZip(buf, context) {
   let zip
   try {
@@ -215,7 +220,7 @@ async function readZip(buf, context) {
   if (!projectEntry) throw new Error(`${context}: zip does not contain project.json at its root.`)
   let json
   try {
-    json = JSON.parse(await projectEntry.async('string'))
+    json = parseProjectText(await projectEntry.async('string'))
   } catch (error) {
     throw new Error(`${context}: project.json inside the zip is not valid JSON (${error instanceof Error ? error.message : error})`)
   }
@@ -238,7 +243,7 @@ export async function parseProjectInput(buf, context = 'project file') {
   if (isZipBuffer(buf)) return readZip(buf, context)
   let json
   try {
-    json = JSON.parse(buf.toString('utf8'))
+    json = parseProjectText(buf.toString('utf8'))
   } catch (error) {
     throw new Error(`${context}: not valid JSON (${error instanceof Error ? error.message : error})`)
   }
