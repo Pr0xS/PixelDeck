@@ -45,3 +45,13 @@ describe('CLI format arguments', () => {
     expect(formatDirectoryName('..')).toBe('format')
   })
 })
+
+it('avoids overwrites on case-insensitive disks within each export directory', () => {
+  const used = new Set()
+  const output = (name, formatId = 'phone') =>
+    getExportFilePath('out', { name, formatId }, true, used)
+  expect(output('Hero')).toBe(join('out', 'phone', 'Hero.png'))
+  expect(output('hero-2')).toBe(join('out', 'phone', 'hero-2.png'))
+  expect(output('hero.png')).toBe(join('out', 'phone', 'hero-3.png'))
+  expect(output('hero', 'tablet')).toBe(join('out', 'tablet', 'hero.png'))
+})

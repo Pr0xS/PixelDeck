@@ -229,9 +229,10 @@ async function runSingle({ project, screenshotsDir, outputDir, locale, formatIds
     // Decide the layout from the requested formats when given, so it does not change
     // depending on which formats happened to contain groups.
     const useFormatDirectories = (formatIds ?? [...new Set(results.map((result) => result.formatId))]).length > 1
+    const usedPaths = new Set()
     for (const result of results) {
       const { name, dataUrl } = result
-      const targetPath = getExportFilePath(localeOutput, result, useFormatDirectories)
+      const targetPath = getExportFilePath(localeOutput, result, useFormatDirectories, usedPaths)
       mkdirSync(dirname(targetPath), { recursive: true })
       const base64 = dataUrl.replace(/^data:image\/\w+;base64,/, '')
       writeFileSync(targetPath, Buffer.from(base64, 'base64'))
