@@ -25,11 +25,17 @@ function collectManifestEntries(layers, groupName, locales, defaultLocale, resul
     if (layer.type !== 'text' && layer.type !== 'phone' && layer.type !== 'image') continue
 
     const defaultContent = layer.localeContent?.[defaultLocale]
+    // Use marks from the same source as the text. Legacy projects may still
+    // store spans in flat fields; current locale content uses marks instead.
+    const textContent = defaultContent?.text != null ? defaultContent : layer
+    const mode = layer.type === 'text'
+      ? layer.localizationMode ?? 'auto'
+      : layer.localizationMode === 'skip' ? 'skip' : 'manual'
     const defaultPatch =
       layer.type === 'text'
         ? {
             text: defaultContent?.text ?? layer.text,
-            ...((defaultContent?.spans ?? layer.spans) ? { spans: defaultContent?.spans ?? layer.spans } : {}),
+            ...(textContent.marks ? { marks: textContent.marks } : textContent.spans ? { spans: textContent.spans } : {}),
           }
         : layer.type === 'phone'
           ? { screenshotPath: defaultContent?.screenshotPath ?? layer.screenshotPath }
@@ -45,6 +51,7 @@ function collectManifestEntries(layers, groupName, locales, defaultLocale, resul
       id: layer.id,
       name: layer.name,
       type: layer.type,
+      mode,
       default: defaultPatch,
       overrides,
     })
