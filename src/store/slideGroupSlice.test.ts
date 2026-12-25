@@ -31,6 +31,30 @@ describe('addSlideGroup', () => {
     expect(new Set(group.slideNames).size).toBe(group.slideNames.length)
   })
 
+  it('keeps the Tablet base size when adding a group from the iPad 11" tab', () => {
+    useEditorStore.getState().createFormatLayout('ipad-11', {
+      content: 'blank', sourceFormat: BASE_CANVAS_FORMAT,
+    })
+    const tablet = getActiveGroup()
+    expect(useEditorStore.getState().activeCanvasFormat).toBe('ipad-11')
+    expect(tablet).toMatchObject({ slideWidth: 2064, slideHeight: 2752 })
+
+    useEditorStore.getState().addSlideGroup()
+
+    expect(getActiveGroup()).toMatchObject({
+      slideWidth: tablet.slideWidth, slideHeight: tablet.slideHeight, formats: tablet.formats,
+    })
+  })
+
+  it('uses the project defaults for an unscoped group', () => {
+    const { project, updateProject, addSlideGroup } = useEditorStore.getState()
+    updateProject({ settings: { ...project.settings, defaultSlideWidth: 800, defaultSlideHeight: 600 } })
+    addSlideGroup()
+
+    expect(getActiveGroup()).toMatchObject({ slideWidth: 800, slideHeight: 600 })
+    expect(getActiveGroup().formats).toBeUndefined()
+  })
+
   it('inherits the active group format scope', () => {
     const active = getActiveGroup()
     useEditorStore.getState().updateSlideGroup(active.id, { formats: ['ipad-13'] })

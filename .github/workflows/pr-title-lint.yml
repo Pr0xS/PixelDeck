@@ -1,6 +1,7 @@
 name: PR Title
 on:
-  pull_request_target:
+  # GitHub blocks pull_request_target on public repos by default; reading the title does not need it.
+  pull_request:
     types: [opened, edited, synchronize, reopened]
 permissions:
   pull-requests: read
