@@ -31,6 +31,30 @@ describe('addSlideGroup', () => {
     expect(new Set(group.slideNames).size).toBe(group.slideNames.length)
   })
 
+  it('keeps the Tablet base size when adding a group from the iPad 11" tab', () => {
+    useEditorStore.getState().createFormatLayout('ipad-11', {
+      content: 'blank', sourceFormat: BASE_CANVAS_FORMAT,
+    })
+    const tablet = getActiveGroup()
+    expect(useEditorStore.getState().activeCanvasFormat).toBe('ipad-11')
+    expect(tablet).toMatchObject({ slideWidth: 2064, slideHeight: 2752 })
+
+    useEditorStore.getState().addSlideGroup()
+
+    expect(getActiveGroup()).toMatchObject({
+      slideWidth: tablet.slideWidth, slideHeight: tablet.slideHeight, formats: tablet.formats,
+    })
+  })
+
+  it('uses the project defaults for an unscoped group', () => {
+    const { project, updateProject, addSlideGroup } = useEditorStore.getState()
+    updateProject({ settings: { ...project.settings, defaultSlideWidth: 800, defaultSlideHeight: 600 } })
+    addSlideGroup()
+
+    expect(getActiveGroup()).toMatchObject({ slideWidth: 800, slideHeight: 600 })
+    expect(getActiveGroup().formats).toBeUndefined()
+  })
+
   it('inherits the active group format scope', () => {
     const active = getActiveGroup()
     useEditorStore.getState().updateSlideGroup(active.id, { formats: ['ipad-13'] })
@@ -209,6 +233,7 @@ describe('createFormatLayout', () => {
       ...first,
       id: `phone-${index + 1}`,
       name: `Phone ${index + 1}`,
+      slideKey: index === 0 ? 'existing-key' : undefined,
       formats: undefined,
     }))
     useEditorStore.getState().updateProject({ slideGroups: sources })
@@ -225,6 +250,16 @@ describe('createFormatLayout', () => {
       locales: ['en'],
     })
     expect(createdGroupIds).toHaveLength(5)
+    const phones = selectFormatViewGroups(project, BASE_CANVAS_FORMAT, 'phone')
+    const tablets = selectFormatViewGroups(project, BASE_CANVAS_FORMAT, 'tablet')
+    expect(phones.map((group) => group.id)).toEqual(sources.map((group) => group.id))
+    expect(tablets.map((group) => group.id)).toEqual(createdGroupIds)
+    const keys = phones.map((group) => group.slideKey)
+    expect(keys[0]).toBe('existing-key')
+    expect(keys.every(Boolean)).toBe(true)
+    expect(new Set(keys).size).toBe(5)
+    expect(tablets.map((group) => group.slideKey)).toEqual(keys)
+    expect(tablets[0]!.formats).not.toBe(tablets[1]!.formats)
     expect(groups.filter((group) => groupTargetsFormat(group, 'ipad-13'))).toHaveLength(5)
     expect(groups.filter((group) => groupTargetsFormat(group, 'iphone-69'))).toHaveLength(5)
     expect(groups.filter((group) => groupTargetsFormat(group, 'android-phone'))).toHaveLength(5)
