@@ -173,7 +173,7 @@ export const createSlideGroupSlice = (
     const target = getFormatCanvasDims(source, anchor, baseFormat, project.settings.customFormats)
     const scaleFactor = getFormatScaleFactor(source, anchor, baseFormat, project.settings.customFormats)
     const sourceSlideKey = source.slideKey ?? newId()
-    const fork = buildFormatFork(project, family, source, target, scaleFactor, sourceSlideKey, options)
+    const fork = buildFormatFork(selectFamilyFormats(project, family), family, source, target, scaleFactor, sourceSlideKey, options)
 
     set((state) => ({
       project: touchProject(state.project, {
@@ -231,12 +231,13 @@ export const createSlideGroupSlice = (
       ? 'phone'
       : (getFormatFamilyKey(options.sourceFormat) ?? 'phone')
     const pinFormats = selectFamilyFormats(project, sourceFamily)
+    const targetFormats = selectFamilyFormats(project, targetFamily)
     const sourceSlideKeys = new Map(sourceGroups.map((source) => [source.id, source.slideKey ?? newId()] as const))
     const forks = sourceGroups.map((source) => {
       const anchor = FORMAT_FAMILY_ANCHOR[targetFamily]
       const target = getFormatCanvasDims(source, anchor, baseFormat, project.settings.customFormats)
       const scaleFactor = getFormatScaleFactor(source, anchor, baseFormat, project.settings.customFormats)
-      return buildFormatFork(project, targetFamily, source, target, scaleFactor, sourceSlideKeys.get(source.id)!, { content: options.content })
+      return buildFormatFork(targetFormats, targetFamily, source, target, scaleFactor, sourceSlideKeys.get(source.id)!, { content: options.content })
     })
     const createdGroupIds = forks.map((fork) => fork.id)
 
@@ -250,15 +251,14 @@ export const createSlideGroupSlice = (
         },
         slideGroups: [
           ...state.project.slideGroups.map((group) => {
-            const isSource = sourceGroups.some((source) => source.id === group.id)
-            if (!isSource) return group
+            const sourceSlideKey = sourceSlideKeys.get(group.id)
+            if (sourceSlideKey === undefined) return group
             const needsFormatsPatch = group.formats === undefined && pinFormats.length > 0
-            const backfillSlideKey = !group.slideKey ? sourceSlideKeys.get(group.id) : undefined
-            if (!needsFormatsPatch && !backfillSlideKey) return group
+            if (!needsFormatsPatch && group.slideKey) return group
             return {
               ...group,
               ...(needsFormatsPatch ? { formats: [...pinFormats] } : {}),
-              ...(backfillSlideKey ? { slideKey: backfillSlideKey } : {}),
+              slideKey: sourceSlideKey,
             }
           }),
           ...forks,
@@ -335,8 +335,8 @@ function scaleLocaleAdjust(layer: Layer, scaleFactor: number, belongsToSourceFam
 }
 
 function buildFormatFork(
-  project: import('@/types').Project,
-  family: import('@/utils/canvasFormats').FormatFamilyKey,
+  targetFormats: readonly CanvasFormatId[],
+  family: FormatFamilyKey,
   source: SlideGroup,
   target: { width: number; height: number },
   scaleFactor: number,
@@ -373,5 +373,5 @@ function buildFormatFork(
         ? rebasePhoneModelSwap(pruned as PhoneLayer, familyDefault, target.width * numSlides, target.height)
         : pruned
     })
-  return { ...source, id: newId(), name: source.name, slideWidth: target.width, slideHeight: target.height, layers, formats: selectFamilyFormats(project, family), slideKey: sourceSlideKey }
+  return { ...source, id: newId(), name: source.name, slideWidth: target.width, slideHeight: target.height, layers, formats: [...targetFormats], slideKey: sourceSlideKey }
 }
