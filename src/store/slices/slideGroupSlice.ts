@@ -76,15 +76,17 @@ export const createSlideGroupSlice = (
 > => ({
   // ─ SlideGroup actions
   addSlideGroup: () => {
-    const { project } = get()
+    const { project, activeSlideGroupId } = get()
     const n = project.slideGroups.length + 1
-    const activeGroup = project.slideGroups.find((candidate) => candidate.id === get().activeSlideGroupId)
+    const activeGroup = project.slideGroups.find((candidate) => candidate.id === activeSlideGroupId)
+    // A scoped group is authored on its family's Base canvas, even on a preset tab.
+    const base = activeGroup?.formats ? activeGroup : undefined
     const group = newSlideGroup({
       name: `Slide ${n}`,
-      slideWidth: project.settings.defaultSlideWidth,
-      slideHeight: project.settings.defaultSlideHeight,
+      slideWidth: base?.slideWidth ?? project.settings.defaultSlideWidth,
+      slideHeight: base?.slideHeight ?? project.settings.defaultSlideHeight,
       slideNames: ['slide-01'],
-      formats: activeGroup?.formats ? [...activeGroup.formats] : undefined,
+      formats: base?.formats?.slice(),
     })
     set((s) => ({
       project: touchProject(s.project, { slideGroups: [...s.project.slideGroups, group] }),
