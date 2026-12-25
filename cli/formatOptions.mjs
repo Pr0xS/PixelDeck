@@ -26,9 +26,17 @@ export function formatDirectoryName(formatId) {
   return safeName && safeName !== '.' && safeName !== '..' ? safeName : 'format'
 }
 
-export function getExportFilePath(outputDir, result, useFormatDirectories) {
+export function getExportFilePath(outputDir, result, useFormatDirectories, usedPaths = new Set()) {
   const filename = result.name.endsWith('.png') ? result.name : `${result.name}.png`
-  return useFormatDirectories
-    ? join(outputDir, formatDirectoryName(result.formatId), filename)
-    : join(outputDir, filename)
+  const directory = useFormatDirectories
+    ? join(outputDir, formatDirectoryName(result.formatId))
+    : outputDir
+  // The planner distinguishes case, but a Windows export can map both names to one file.
+  let target = join(directory, filename)
+  let counter = 2
+  while (usedPaths.has(target.toLowerCase())) {
+    target = join(directory, `${filename.slice(0, -4)}-${counter++}.png`)
+  }
+  usedPaths.add(target.toLowerCase())
+  return target
 }
