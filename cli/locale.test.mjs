@@ -1,4 +1,9 @@
 import { describe, it, expect } from 'vitest'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { buildLocaleManifest, applyLocaleManifest } from './locale.mjs'
 
 const project = {
@@ -110,6 +115,81 @@ describe('CLI locale manifest', () => {
     const manifest = buildLocaleManifest(input)
 
     expect(manifest.groups[0].layers[0].default.text).toBe('From content')
+  })
+
+  it('exports current rich-text marks through the CLI', () => {
+    const marks = [{ start: 0, end: 5, fontWeight: 700 }]
+    const input = clone(project)
+    input.slideGroups[0].layers = [
+      { id: 'l1', name: 'Title', type: 'text', localizationMode: 'manual',
+        text: 'Stale', marks: [{ start: 0, end: 1, italic: true }],
+        localeContent: { en: { text: 'Hello', marks }, es: { text: 'Hola' } } },
+    ]
+    const dir = mkdtempSync(join(tmpdir(), 'pixeldeck-manifest-'))
+    try {
+      const projectPath = join(dir, 'project.json')
+      const manifestPath = join(dir, 'locale.json')
+      writeFileSync(projectPath, JSON.stringify(input))
+      execFileSync(process.execPath, [fileURLToPath(new URL('./index.mjs', import.meta.url)),
+        'locale-manifest', `--project=${projectPath}`, `--output=${manifestPath}`])
+      const { groups: [{ layers }] } = JSON.parse(readFileSync(manifestPath, 'utf8'))
+
+      expect(layers[0].default).toEqual({ text: 'Hello', marks })
+      expect(layers[0].overrides.es).toEqual({ text: 'Hola' })
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('exports effective localization modes, including non-translatable layers', () => {
+    const input = clone(project)
+    input.slideGroups[0].layers = [
+      { id: 'l1', name: 'Title', type: 'text', localizationMode: 'manual', text: 'Title' },
+      { id: 'l2', name: 'Logo', type: 'text', localizationMode: 'skip', text: 'ACME' },
+      { id: 'l3', name: 'Body', type: 'text', text: 'Body' },
+      { id: 'l4', name: 'Screenshot', type: 'phone', localizationMode: 'auto', screenshotPath: 'screen.png' },
+      { id: 'l5', name: 'Illustration', type: 'image', localizationMode: 'skip', src: 'img.png' },
+      { id: 'g2', name: 'Nested group', type: 'group', children: [
+        { id: 'l6', name: 'Nested image', type: 'image', src: 'image.png' },
+      ] },
+    ]
+    expect(buildLocaleManifest(input).groups[0].layers.map((layer) => layer.mode))
+      .toEqual(['manual', 'skip', 'auto', 'manual', 'skip', 'manual'])
+  })
+
+  it('keeps legacy flat marks and spans readable without mixing them', () => {
+    const input = clone(project)
+    const [layer] = input.slideGroups[0].layers
+    const marks = [{ start: 0, end: 5, fontWeight: 700 }]
+    const spans = [{ text: 'Hello', italic: true }]
+    layer.marks = marks
+    layer.spans = spans
+    const first = buildLocaleManifest(input).groups[0].layers[0]
+    expect(first.default).toEqual({ text: 'Hello', marks })
+
+    delete layer.marks
+    const legacy = buildLocaleManifest(input).groups[0].layers[0]
+    expect(legacy.default).toEqual({ text: 'Hello', spans })
+  })
+
+  it.each([
+    ['marks', [{ start: 0, end: 5, fontWeight: 700 }]],
+    ['spans', [{ text: 'Hello', italic: true }]],
+  ])('keeps flat %s when the default locale has no text', (field, style) => {
+    const input = clone(project)
+    const [layer] = input.slideGroups[0].layers
+    layer[field] = style
+    layer.localeContent = { en: {} }
+    expect(buildLocaleManifest(input).groups[0].layers[0].default)
+      .toEqual({ text: 'Hello', [field]: style })
+  })
+
+  it('does not resurrect stale flat marks when default locale content is unstyled', () => {
+    const input = clone(project)
+    const [layer] = input.slideGroups[0].layers
+    layer.marks = [{ start: 0, end: 5, fontWeight: 700 }]
+    layer.localeContent = { en: { text: 'Unstyled' } }
+    expect(buildLocaleManifest(input).groups[0].layers[0].default).toEqual({ text: 'Unstyled' })
   })
 
   it('applies manifest overrides to localeContent only', () => {
