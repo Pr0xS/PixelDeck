@@ -78,6 +78,7 @@ Options for locale-manifest:
 Options for locale-import:
   --project=<path>      Path to project JSON file
   --manifest=<path>     Path to locale manifest JSON to import
+  --locale=<code>       Import only this non-default translation; preserve other locales
   --output=<path>       Output path for updated project JSON (default: overwrites --project)
 
 Examples:

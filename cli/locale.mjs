@@ -58,13 +58,23 @@ function collectManifestEntries(layers, groupName, locales, defaultLocale, resul
   }
 }
 
-export function applyLocaleManifest(project, manifest) {
+export function applyLocaleManifest(project, manifest, locale) {
+  const projectDefaultLocale = project.settings.defaultLocale ?? 'en'
+  if (locale !== undefined && (
+    !manifest.locales.includes(locale) ||
+    locale === manifest.defaultLocale ||
+    locale === projectDefaultLocale
+  )) {
+    throw new Error(`--locale must name a non-default translation in the manifest: ${locale}`)
+  }
   const overrideMap = new Map()
   for (const group of manifest.groups) {
     for (const entry of group.layers) {
       const localeOverrides = {}
-      for (const [locale, patch] of Object.entries(entry.overrides)) {
-        if (patch !== null) localeOverrides[locale] = patch
+      for (const [code, patch] of Object.entries(entry.overrides)) {
+        if (patch !== null && (locale === undefined || code === locale)) {
+          localeOverrides[code] = patch
+        }
       }
       if (Object.keys(localeOverrides).length > 0) {
         overrideMap.set(entry.id, localeOverrides)
@@ -92,8 +102,9 @@ export function applyLocaleManifest(project, manifest) {
     ...project,
     settings: {
       ...project.settings,
-      locales: manifest.locales,
-      defaultLocale: manifest.defaultLocale,
+      ...(locale === undefined
+        ? { locales: manifest.locales, defaultLocale: manifest.defaultLocale }
+        : { locales: [...new Set([...(project.settings.locales ?? [projectDefaultLocale]), locale])] }),
     },
     slideGroups: project.slideGroups.map((g) => ({
       ...g,
@@ -129,7 +140,7 @@ export async function runLocaleImport(opts) {
   const project = JSON.parse(readFileSync(projectPath, 'utf8'))
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
   
-  const updated = applyLocaleManifest(project, manifest)
+  const updated = applyLocaleManifest(project, manifest, opts.locale)
   
   const outputPath = opts.output ? resolve(opts.output) : projectPath
   writeFileSync(outputPath, JSON.stringify(updated, null, 2))

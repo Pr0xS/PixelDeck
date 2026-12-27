@@ -217,3 +217,52 @@ describe('CLI locale manifest', () => {
     expect(layer.localeContent.es).toEqual({ text: 'Hola' })
   })
 })
+
+describe('locale-import --locale', () => {
+  it('imports only the requested translation without changing other locales', () => {
+    const input = clone(project)
+    input.settings.locales = ['en', 'es', 'fr', 'de']
+    input.slideGroups[0].layers[0].localeContent = {
+      en: { text: 'Hello' }, es: { text: 'Old Spanish' }, fr: { text: 'Keep French' },
+    }
+    const manifest = buildLocaleManifest(input)
+    manifest.locales = ['en', 'es', 'fr']
+    manifest.groups[0].layers[0].overrides = { es: { text: 'Nuevo' }, fr: { text: 'Do not import' } }
+    const dir = mkdtempSync(join(tmpdir(), 'pixeldeck-locale-import-'))
+    try {
+      const projectPath = join(dir, 'project.json')
+      const manifestPath = join(dir, 'manifest.json')
+      const outputPath = join(dir, 'output.json')
+      writeFileSync(projectPath, JSON.stringify(input))
+      writeFileSync(manifestPath, JSON.stringify(manifest))
+      execFileSync(process.execPath, [fileURLToPath(new URL('./index.mjs', import.meta.url)),
+        'locale-import', `--project=${projectPath}`, `--manifest=${manifestPath}`,
+        '--locale=es', `--output=${outputPath}`])
+      const result = JSON.parse(readFileSync(outputPath, 'utf8'))
+      expect(result.settings).toEqual(input.settings)
+      expect(result.slideGroups[0].layers[0].localeContent).toEqual({
+        en: { text: 'Hello' }, es: { text: 'Nuevo' }, fr: { text: 'Keep French' },
+      })
+      expect(JSON.parse(readFileSync(projectPath, 'utf8'))).toEqual(input)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('adds a requested new locale without removing existing locale settings', () => {
+    const input = clone(project)
+    const manifest = buildLocaleManifest(input)
+    manifest.locales = ['en', 'fr']
+    manifest.groups[0].layers[0].overrides = { fr: { text: 'Bonjour' } }
+    const result = applyLocaleManifest(input, manifest, 'fr')
+    expect(result.settings.locales).toEqual(['en', 'es', 'fr'])
+    expect(result.settings.defaultLocale).toBe('en')
+    expect(result.slideGroups[0].layers[0].localeContent.fr.text).toBe('Bonjour')
+  })
+
+  it('rejects a locale that is not a non-default translation in the manifest', () => {
+    const manifest = buildLocaleManifest(project)
+    expect(() => applyLocaleManifest(project, manifest, 'fr')).toThrow(/locale/i)
+    expect(() => applyLocaleManifest(project, manifest, 'en')).toThrow(/locale/i)
+  })
+})

@@ -120,6 +120,10 @@ node cli/index.mjs locale-import \
   --output=./projects/my-app-es.json
 ```
 
+When `--locale` is supplied, only that non-default translation is imported.
+Other translations and the project's default locale are preserved. Omit
+`--locale` to import the entire manifest, including its locale settings.
+
 ## Optional flags
 
 | Flag | Description |
