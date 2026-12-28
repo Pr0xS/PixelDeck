@@ -1,4 +1,4 @@
-import type { SlideGroup, PanoSettings } from '@/types'
+import type { BrandColor, SlideGroup, PanoSettings } from '@/types'
 import type { CanvasFormatId } from '@/types'
 
 function fnv1a(str: string): string {
@@ -10,11 +10,17 @@ function fnv1a(str: string): string {
   return h.toString(36)
 }
 
+/** Names are not rendered; only the token IDs and their resolved colors matter. */
+export function getBrandPaletteKey(brandColors: readonly BrandColor[] | undefined): string {
+  return JSON.stringify((brandColors ?? []).map(({ id, value }) => [id, value]))
+}
+
 export function getGroupPreviewKey(
   group: SlideGroup,
   format: CanvasFormatId,
   locale: string,
   pano: PanoSettings | undefined,
+  brandColors: readonly BrandColor[] | undefined,
 ): string {
   const effectiveGap = pano?.compensate ? (pano.gapPx ?? 0) : 0
   const payload = JSON.stringify({
@@ -25,6 +31,7 @@ export function getGroupPreviewKey(
     format,
     locale,
     panoGapPx: effectiveGap,
+    brandPalette: getBrandPaletteKey(brandColors),
   })
   return fnv1a(payload)
 }

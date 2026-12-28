@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { CanvasFormatId } from '@/types'
 import { useEditorStore } from '@/store'
+import { createBackgroundLayer } from '@/store/helpers'
+import { getGroupPreviewKey } from '@/utils/previewKey'
 import {
   buildThumbnailRequests,
   getFreshThumbs,
@@ -126,6 +128,22 @@ describe('thumbnail cache keys', () => {
     expect(needsThumbnailCapture({ group: { key: 'key', thumbs: ['one', 'two'] } }, 'group', 'key', 2)).toBe(false)
   })
 
+  it('changes preview and scheduler keys for brand color value changes, not renames', () => {
+    const group = useEditorStore.getState().project.slideGroups[0]!
+    const palette = [{ id: 'accent', name: 'Accent', value: '#ff0000' }]
+    const renamed = [{ ...palette[0], name: 'New name' }]
+    const changed = [{ ...palette[0], value: '#0000ff' }]
+    const pano = { gapPx: 24, compensate: false }
+    const preview = (colors: typeof palette) =>
+      getGroupPreviewKey(group, 'iphone-69', 'en', pano, colors)
+    const scheduler = (colors: typeof palette) =>
+      getPrecacheScheduleKey('phone', 'iphone-69', 'en', pano, colors)
+    expect(preview(renamed)).toBe(preview(palette))
+    expect(preview(changed)).not.toBe(preview(palette))
+    expect(scheduler(renamed)).toBe(scheduler(palette))
+    expect(scheduler(changed)).not.toBe(scheduler(palette))
+  })
+
   it('changes the precache scheduler identity for format-only swaps in one family', () => {
     const iWatch = getPrecacheScheduleKey('watch', 'apple-watch-45', 'en', { gapPx: 24, compensate: false })
     const wearOs = getPrecacheScheduleKey('watch', 'wearos-round', 'en', { gapPx: 24, compensate: false })
@@ -146,6 +164,40 @@ describe('thumbnail request building', () => {
 
     expect(requests).toHaveLength(1)
     expect(requests[0]?.groupId).toBe(activeGroup.id)
+  })
+
+  it('recaptures cached thumbnails when a shared brand color changes', () => {
+    const source = useEditorStore.getState().project.slideGroups[0]!
+    const activeGroup = {
+      ...source, id: 'vision-one', formats: ['visionpro' as CanvasFormatId],
+      layers: [createBackgroundLayer({ fill: '{brand:accent}' })],
+    }
+    const inactiveGroup = { ...activeGroup, id: 'vision-two' }
+    const project = {
+      ...useEditorStore.getState().project,
+      settings: {
+        ...useEditorStore.getState().project.settings,
+        brandColors: [{ id: 'accent', name: 'Accent', value: '#ff0000' }],
+      },
+      slideGroups: [activeGroup, inactiveGroup],
+    }
+    const active = {
+      groupId: activeGroup.id, format: 'visionpro' as CanvasFormatId,
+      locale: 'en', pano: { gapPx: 24, compensate: false },
+    }
+    const requests = buildThumbnailRequests(project, 'vr', active, {})
+    const entries = Object.fromEntries(requests.map(request => [
+      request.groupId, { key: request.key, thumbs: ['old thumbnail'] },
+    ]))
+    expect(buildThumbnailRequests(project, 'vr', active, entries)).toEqual([])
+    const recolored = {
+      ...project,
+      settings: { ...project.settings, brandColors: [{ id: 'accent', name: 'Accent', value: '#0000ff' }] },
+    }
+    expect(buildThumbnailRequests(recolored, 'vr', active, entries).map(r => r.groupId))
+      .toEqual([activeGroup.id, inactiveGroup.id])
+    // Switching back to the original palette makes its matching cached thumbnails fresh.
+    expect(buildThumbnailRequests(project, 'vr', active, entries)).toEqual([])
   })
 
   it('includes both active and inactive stale groups in one family', () => {

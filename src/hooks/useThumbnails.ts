@@ -5,11 +5,11 @@ import { usePreviewCache } from '@/store/previewCache'
 import { getFormatCanvasDims, getProjectBaseFormat, selectFamilyGroups, selectFormatViewGroups } from '@/utils/canvasFormats'
 import { getPanoSlideX, normalizePanoCompensationPx, getEffectivePano } from '@/utils/panoGeometry'
 import { nextFrame, runExclusiveCapture, waitForStage, waitForStageCaptureReady, withIdentityTransform } from '@/utils/stageCapture'
-import { getGroupPreviewKey } from '@/utils/previewKey'
+import { getBrandPaletteKey, getGroupPreviewKey } from '@/utils/previewKey'
 import { idbStorage } from '@/store/idb-storage'
 import { ensureProjectFontsLoaded } from '@/utils/fonts'
 import { useOffscreenThumbnails } from '@/hooks/useOffscreenThumbnails'
-import type { CanvasFormatId, Project } from '@/types'
+import type { BrandColor, CanvasFormatId, Project } from '@/types'
 import type { FormatFamilyKey } from '@/utils/canvasFormats'
 import type { ThumbnailRequest } from '@/hooks/useOffscreenThumbnails'
 
@@ -45,8 +45,9 @@ export function getPrecacheScheduleKey(
   format: string,
   locale: string,
   pano: { gapPx?: number; compensate?: boolean } | undefined,
+  brandColors?: readonly BrandColor[],
 ): string {
-  return `${family}\u0000${format}\u0000${locale}\u0000${pano?.gapPx ?? 0}\u0000${pano?.compensate ?? false}`
+  return `${family}\u0000${format}\u0000${locale}\u0000${pano?.gapPx ?? 0}\u0000${pano?.compensate ?? false}\u0000${getBrandPaletteKey(brandColors)}`
 }
 
 export function shouldRestoreCapturedSlideGroup(
@@ -69,23 +70,26 @@ export function shouldRestoreCapturedSlideGroup(
 
 const thumbnailStorageKey = (projectId: string) => `pixeldeck-thumbs:${projectId}`
 
-const thumbnailKeyMemo = new WeakMap<object, Map<string, string>>()
+const thumbnailKeyMemo = new WeakMap<object, { paletteKey: string; scopes: Map<string, string> }>()
 
 function getThumbnailKey(...args: Parameters<typeof getGroupPreviewKey>): string {
-  const [group, format, locale, pano] = args
+  const [group, format, locale, pano, brandColors] = args
   const scopeKey = `${format}\u0000${locale}\u0000${pano?.gapPx}\u0000${pano?.compensate}`
-  let scopes = thumbnailKeyMemo.get(group)
-  if (!scopes) {
-    scopes = new Map()
-    thumbnailKeyMemo.set(group, scopes)
+  const paletteKey = getBrandPaletteKey(brandColors)
+  let memo = thumbnailKeyMemo.get(group)
+  // Color pickers emit intermediate values; don't retain every prior palette
+  // for the lifetime of an otherwise unchanged group.
+  if (!memo || memo.paletteKey !== paletteKey) {
+    memo = { paletteKey, scopes: new Map() }
+    thumbnailKeyMemo.set(group, memo)
   }
-  const cached = scopes.get(scopeKey)
+  const cached = memo.scopes.get(scopeKey)
   if (cached) return cached
   const sanitizedGroup = JSON.parse(JSON.stringify(group, (key, value) => (
     key.endsWith('DataUrl') ? undefined : value
   ))) as typeof group
-  const hash = getGroupPreviewKey(sanitizedGroup, format, locale, pano)
-  scopes.set(scopeKey, hash)
+  const hash = getGroupPreviewKey(sanitizedGroup, format, locale, pano, brandColors)
+  memo.scopes.set(scopeKey, hash)
   return hash
 }
 
@@ -101,7 +105,7 @@ export function buildThumbnailRequests(
       format: active.format,
       locale: active.locale,
       pano: active.pano,
-      key: getThumbnailKey(group, active.format, active.locale, active.pano),
+      key: getThumbnailKey(group, active.format, active.locale, active.pano, project.settings.brandColors),
       numSlides: group.numSlides,
     }))
     .filter((request) => needsThumbnailCapture(entries, request.groupId, request.key, request.numSlides))
@@ -212,7 +216,7 @@ export function useThumbnails(stageRef: RefObject<Konva.Stage | null>, hasComple
       const dims = getFormatCanvasDims(group, format, baseFormat, currentProject.settings.customFormats)
 
       const thumbs = await captureGroupThumbs(stage, group, dims, effectivePanoCompensationPx)
-      const key = getThumbnailKey(group, format, locale, { gapPx, compensate })
+      const key = getThumbnailKey(group, format, locale, { gapPx, compensate }, currentProject.settings.brandColors)
       setThumbnailEntries((prev) => ({
         ...prev,
         [group.id]: { key, thumbs },
@@ -308,7 +312,7 @@ export function useThumbnails(stageRef: RefObject<Konva.Stage | null>, hasComple
   }, [requestOffscreenThumbnails])
 
   const slideGroupIds = project.slideGroups.map((group) => group.id).join(',')
-  const precacheScheduleKey = getPrecacheScheduleKey(activeFamily, activeCanvasFormat, activeLocale, getEffectivePano(projectPano, panoRenderOverride))
+  const precacheScheduleKey = getPrecacheScheduleKey(activeFamily, activeCanvasFormat, activeLocale, getEffectivePano(projectPano, panoRenderOverride), project.settings.brandColors)
   useEffect(() => {
     if (!hasCompletedInitialLoad || !thumbnailsHydrated) return
     let timeoutId: ReturnType<typeof setTimeout> | null = null
@@ -342,7 +346,7 @@ export function useThumbnails(stageRef: RefObject<Konva.Stage | null>, hasComple
       const needsCapture = currentProject.slideGroups.some((group) => {
         const state = useEditorStore.getState()
         const pano = getEffectivePano(state.project.settings.pano, state.panoRenderOverride)
-        const key = getThumbnailKey(group, state.activeCanvasFormat, state.activeLocale, pano)
+        const key = getThumbnailKey(group, state.activeCanvasFormat, state.activeLocale, pano, state.project.settings.brandColors)
         return needsThumbnailCapture(thumbnailEntriesRef.current, group.id, key, group.numSlides)
       })
       if (!needsCapture) return
@@ -400,7 +404,7 @@ export function useThumbnails(stageRef: RefObject<Konva.Stage | null>, hasComple
       // Check which groups need capture (cache miss)
       const previewGroups = selectFormatViewGroups(project, activeCanvasFormat, activeFamily)
       const groupsToCapture = previewGroups.filter((group) => {
-        const key = getGroupPreviewKey(group, activeCanvasFormat, useEditorStore.getState().activeLocale, effectivePano)
+        const key = getGroupPreviewKey(group, activeCanvasFormat, useEditorStore.getState().activeLocale, effectivePano, project.settings.brandColors)
         // Check all slides for this group
         for (let i = 0; i < group.numSlides; i++) {
           if (!usePreviewCache.getState().get(group.id, i, key)) return true
@@ -414,7 +418,7 @@ export function useThumbnails(stageRef: RefObject<Konva.Stage | null>, hasComple
       if (groupsToCapture.length === 0) {
         const cached: ThumbnailMap = {}
         for (const group of previewGroups) {
-          const key = getGroupPreviewKey(group, activeCanvasFormat, useEditorStore.getState().activeLocale, effectivePano)
+          const key = getGroupPreviewKey(group, activeCanvasFormat, useEditorStore.getState().activeLocale, effectivePano, project.settings.brandColors)
           cached[group.id] = Array.from({ length: group.numSlides }, (_, i) =>
             usePreviewCache.getState().get(group.id, i, key) ?? ''
           )
@@ -429,7 +433,7 @@ export function useThumbnails(stageRef: RefObject<Konva.Stage | null>, hasComple
       // Populate from cache what we have, show stale for the rest
       const initial: ThumbnailMap = {}
       for (const group of previewGroups) {
-        const key = getGroupPreviewKey(group, activeCanvasFormat, useEditorStore.getState().activeLocale, effectivePano)
+        const key = getGroupPreviewKey(group, activeCanvasFormat, useEditorStore.getState().activeLocale, effectivePano, project.settings.brandColors)
         const slides = Array.from({ length: group.numSlides }, (_, i) =>
           usePreviewCache.getState().get(group.id, i, key) ?? ''
         )
@@ -474,7 +478,7 @@ export function useThumbnails(stageRef: RefObject<Konva.Stage | null>, hasComple
 
             const groupDims = getFormatCanvasDims(group, activeCanvasFormat, baseFormat, project.settings.customFormats)
             const captureLocale = useEditorStore.getState().activeLocale
-            const key = getGroupPreviewKey(group, activeCanvasFormat, captureLocale, effectivePano)
+            const key = getGroupPreviewKey(group, activeCanvasFormat, captureLocale, effectivePano, project.settings.brandColors)
             const thumbs: string[] = []
             for (let i = 0; i < group.numSlides; i++) {
               if (shouldAbortCapture()) { aborted = true; break }
@@ -500,7 +504,7 @@ export function useThumbnails(stageRef: RefObject<Konva.Stage | null>, hasComple
             usePreviewCache.getState().set(group.id, thumbs.map((dataUrl) => ({ key, dataUrl })))
             // Update preview and nav thumbnail state
             setPreviewThumbs((prev) => ({ ...prev, [group.id]: thumbs }))
-            const thumbnailKey = getThumbnailKey(group, activeCanvasFormat, captureLocale, effectivePano)
+            const thumbnailKey = getThumbnailKey(group, activeCanvasFormat, captureLocale, effectivePano, project.settings.brandColors)
             setThumbnailEntries((prev) => ({ ...prev, [group.id]: { key: thumbnailKey, thumbs: lowResThumbs } }))
           }
           setPreviewProgress({
@@ -547,7 +551,7 @@ export function useThumbnails(stageRef: RefObject<Konva.Stage | null>, hasComple
     const stale = new Set<string>()
     const visibleThumbs: ThumbnailMap = {}
     for (const group of project.slideGroups) {
-      const key = getThumbnailKey(group, activeCanvasFormat, activeLocale, pano)
+      const key = getThumbnailKey(group, activeCanvasFormat, activeLocale, pano, project.settings.brandColors)
       const fresh = getFreshThumbs(thumbnailEntries, group.id, key)
       const lastKnown = thumbnailEntries[group.id]?.thumbs
       if (fresh ?? lastKnown) visibleThumbs[group.id] = fresh ?? lastKnown!
