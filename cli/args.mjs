@@ -1,3 +1,7 @@
+const valueOptions = new Set([
+  'project', 'output', 'manifest', 'screenshots', 'config', 'locale', 'format', 'port', 'timeout',
+])
+
 export function parseArgs(rawArgs) {
   const opts = {}
   for (let i = 0; i < rawArgs.length; i++) {
@@ -9,11 +13,14 @@ export function parseArgs(rawArgs) {
     let value
     if (equalsIndex !== -1) {
       value = arg.slice(equalsIndex + 1)
-    } else if (rawArgs[i + 1] && !rawArgs[i + 1].startsWith('--')) {
+    } else if (rawArgs[i + 1] !== undefined && !rawArgs[i + 1].startsWith('--')) {
       value = rawArgs[++i]
-    } else {
-      value = 'true'
     }
+
+    if (valueOptions.has(key) && !value?.trim()) {
+      throw new Error(`--${key} requires a value`)
+    }
+    value ??= 'true'
 
     if (key === 'format') {
       const formats = opts.format ?? []

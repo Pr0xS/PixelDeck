@@ -45,3 +45,18 @@ describe('CLI format arguments', () => {
     expect(formatDirectoryName('..')).toBe('format')
   })
 })
+
+describe('CLI value options', () => {
+  it.each(['project', 'output', 'manifest', 'screenshots', 'config', 'locale', 'format', 'port', 'timeout'])(
+    'rejects a missing or blank --%s value',
+    (key) => {
+      for (const args of [[`--${key}`], [`--${key}`, '--verbose'], [`--${key}= `], [`--${key}`, '']]) {
+        expect(() => parseArgs(args)).toThrow(`--${key} requires a value`)
+      }
+    },
+  )
+
+  it('keeps flags and explicit true filenames distinct from missing values', () => {
+    expect(parseArgs(['--verbose', '--output=true'])).toEqual({ verbose: 'true', output: 'true' })
+  })
+})
