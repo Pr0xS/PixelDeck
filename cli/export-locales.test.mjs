@@ -22,6 +22,8 @@ it.each([
   [['--all-locales=false'], 'only-es.png'],
   [['--all-locales', 'FALSE'], 'only-es.png'],
   [['--all-locales'], 'only-en.png'],
+  [['--all-locales=true'], 'only-en.png'],
+  [['--all-locales=0'], 'only-en.png'],
 ])('selects the requested locale for export with flags %j', async (flags, missing) => {
   const opts = parseArgs(['--project=demo.json', '--output=out', '--locale=es', ...flags])
   await expect(runExport(opts)).rejects.toThrow(missing)
