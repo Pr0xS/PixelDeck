@@ -329,7 +329,8 @@ export async function runExport(opts) {
   })
 
   // Single mode — with optional locale
-  if (opts['all-locales']) {
+  const allLocales = opts['all-locales']
+  if (allLocales && isTruthyFlag(allLocales)) {
     // Export all locales defined in the project
     const projectJson = singleProject
     const locales = projectJson.settings?.locales ?? [projectJson.settings?.defaultLocale ?? 'en']
